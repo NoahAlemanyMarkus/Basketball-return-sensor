@@ -2,13 +2,13 @@
 
 A Raspberry Pi Pico project that is meant to be a rough schematic of a basketball returner unit. Keeps score on a 16x2 LCD and uses an ultrasonic sensor as well as a switch break to alert the user of a miss.basket. Written in MicroPython.
 
-## How it works
+*How it works*
 
 - The HC-SR04 ultrasonic sensor watches for the ball in the collection unit. When no echo comes back (so close that it blocks.. this is lazy please change this), the yellow LED turns on for 5 seconds and the LCD shows "Motor on, ball detected".
 - Pressing the button flashes the blue LED 3 times and shows "+1 Score", then "I've made X out of Y shots".
 - If the button is pressed and the yellow LED isn't triggered within 6 seconds, the LCD shows an error since a basket was made but it somehow did not end up in the collection unit.
 
-## Parts
+*Parts*
 
 - Raspberry Pi Pico
 - HC-SR04 ultrasonic distance sensor
@@ -19,7 +19,7 @@ A Raspberry Pi Pico project that is meant to be a rough schematic of a basketbal
 - Push button
 - Breadboard and jumper wires for a temp project
 
-## Wiring
+*Wiring*
 
 | Part | Pin | Connects to |
 |---|---|---|
@@ -34,15 +34,15 @@ A Raspberry Pi Pico project that is meant to be a rough schematic of a basketbal
 
 The Echo pin sends 5 V, so it goes through two equal resistors (a voltage divider) to bring it down to a level the Pico can handle.
 
-## Schematic
+*Schematic*
 
 See circuit diagram below 
 
-## Breadboard photo
+*Breadboard photo*
 
 See below (yes, it's messy.. sorry)
 
-## Running it
+*Running it*
 
 1. Install MicroPython on the Pico and open Thonny.
 2. Copy main.py to the Pico.
