@@ -1,192 +1,191 @@
 from machine import Pin, I2C, time_pulse_us
 import time
 
-THRESHOLD_CM = 10 
-DEBUG = True
+SHOW_DISTANCE = True
+YELLOW_ON_MS = 5000
+BALL_WAIT_MS = 6000
+ERROR_SHOW_MS = 3000
+BLUE_FLASH_MS = 1500
+FLASH_STEP_MS = 250
+TALLY_STARTS_MS = 3000
+SCORE_SEQUENCE_MS = 6000
 
-numMade = 0
-numTried = 0
+
 class LCD:
-    def __init__(self, i2c, addr):
+    def __init__(self, i2c, address):
         self.i2c = i2c
-        self.addr = addr
-        self.bl = 0x08
+        self.address = address
+        self.backlight = 0x08
         time.sleep_ms(50)
         for _ in range(3):
-            self._write4(0x30, 0)
+            self.send_nibble(0x30, 0)
             time.sleep_ms(5)
-        self._write4(0x20, 0)
-        self._cmd(0x28)
-        self._cmd(0x0C)
-        self._cmd(0x06)
+        self.send_nibble(0x20, 0)
+        self.command(0x28)
+        self.command(0x0C)
+        self.command(0x06)
         self.clear()
 
-    def _write4(self, high_nibble, rs):
-        d = high_nibble | self.bl | rs
-        self.i2c.writeto(self.addr, bytes([d | 0x04]))   # E high
+    def send_nibble(self, high_bits, register_select):
+        data = high_bits | self.backlight | register_select
+        self.i2c.writeto(self.address, bytes([data | 0x04]))
         time.sleep_us(2)
-        self.i2c.writeto(self.addr, bytes([d & 0xFB]))   # E low
+        self.i2c.writeto(self.address, bytes([data & 0xFB]))
         time.sleep_us(60)
 
-    def _send(self, byte, rs):
-        self._write4(byte & 0xF0, rs)
-        self._write4((byte << 4) & 0xF0, rs)
+    def send_byte(self, value, register_select):
+        self.send_nibble(value & 0xF0, register_select)
+        self.send_nibble((value << 4) & 0xF0, register_select)
 
-    def _cmd(self, c):
-        self._send(c, 0)
+    def command(self, value):
+        self.send_byte(value, 0)
 
     def clear(self):
-        self._cmd(0x01)
+        self.command(0x01)
         time.sleep_ms(3)
 
-    def show(self, line1="", line2=""):
-        for row, text in enumerate((line1, line2)):
-            self._cmd(0x80 | (0x40 if row else 0x00))
+    def show(self, top="", bottom=""):
+        for row, text in enumerate((top, bottom)):
+            self.command(0x80 | (0x40 if row else 0x00))
             text = text[:16]
             text = text + " " * (16 - len(text))
-            for ch in text:
-                self._send(ord(ch), 1)
+            for character in text:
+                self.send_byte(ord(character), 1)
 
 
 i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)
-found = i2c.scan()
-if not found:
-    raise RuntimeError("LCD not found - check SDA (a6), SCL (a7), GND, VCC wires")
-lcd = LCD(i2c, found[0])
+devices = i2c.scan()
+if not devices:
+    raise RuntimeError("LCD not found. Check the SDA, SCL, power and ground wires.")
+lcd = LCD(i2c, devices[0])
 
-trig = Pin(12, Pin.OUT)
+trigger = Pin(12, Pin.OUT)
 echo = Pin(15, Pin.IN)
-button = Pin(16, Pin.IN, Pin.PULL_UP) 
-yellow = Pin(14, Pin.OUT)
-blue = Pin(13, Pin.OUT)
-trig.low()
-yellow.off()
-blue.off()
+button = Pin(16, Pin.IN, Pin.PULL_UP)
+yellow_led = Pin(14, Pin.OUT)
+blue_led = Pin(13, Pin.OUT)
+trigger.low()
+yellow_led.off()
+blue_led.off()
 
-def read_cm():
-    trig.low()
+shots_made = 0
+shots_tried = 0
+
+
+def read_distance_cm():
+    trigger.low()
     time.sleep_us(2)
-    trig.high()
+    trigger.high()
     time.sleep_us(10)
-    trig.low()
+    trigger.low()
     duration = time_pulse_us(echo, 1, 30000)
     if duration < 0:
         return None
     return duration * 0.0343 / 2
 
-def show_motor():
+
+def show_ball_detected():
     lcd.show("Motor on,", "ball detected")
 
-isStart = 0
-dot = "."
+
+def show_shot_tally():
+    lcd.show("I've made " + str(shots_made), "out of " + str(shots_tried) + " shots")
+
+
 lcd.show("Warming LCD")
 time.sleep(0.6)
-while(isStart < 1):
-    lcd.show("Warming LCD.")
+for dots in (".", "..", "..."):
+    lcd.show("Warming LCD" + dots)
     time.sleep(0.6)
-    lcd.show("Warming LCD..")
-    time.sleep(0.6)
-    lcd.show("Warming LCD...")
-    time.sleep(0.6)
-    isStart += 1
 lcd.show("")
 
+yellow_is_on = False
+no_echo_count = 0
+echo_count = 0
+ready_for_ball = True
+yellow_started_at = 0
 
-yellow_on = False
-hits = 0
-misses = 0
-armed = True            # ready to be triggered
-yellow_start = 0
-ON_TIME_MS = 5000       # how long yellow stays on (5 seconds)
-
-was_pressed = False
-seq_start = None        # when the blue sequence began (None = not running)
-seq_stage = 0           # 1 = showing "+1 Score", 2 = showing the tally
-watch_start = None      # when we started waiting for the ball after a press
-error_until = None      # when to clear the error message
-WATCH_MS = 6000         # how long to wait for the ball after a button press
-ERROR_MS = 3000         # how long the error message stays on screen
+button_was_pressed = False
+score_started_at = None
+score_stage = 0
+waiting_since = None
+error_clear_time = None
 
 while True:
-    d = read_cm()
+    distance = read_distance_cm()
     now = time.ticks_ms()
-    if DEBUG:
-        print(d)
+    if SHOW_DISTANCE:
+        print(distance)
 
-    if d is None:
-        hits += 1
-        misses = 0
+    if distance is None:
+        no_echo_count += 1
+        echo_count = 0
     else:
-        misses += 1
-        hits = 0
+        echo_count += 1
+        no_echo_count = 0
 
-    # re-arm once the sensor has read a real distance a few times
-    if misses >= 3:
-        armed = True
+    if echo_count >= 3:
+        ready_for_ball = True
 
-    # ---------- yellow LED ----------
-    if hits >= 2 and not yellow_on and armed:
-        yellow.on()
-        yellow_on = True
-        armed = False
-        numTried += 1
-        yellow_start = now
-        watch_start = None          # the ball arrived in time
-        error_until = None
-        if seq_start is None:
-            show_motor()
-    elif yellow_on and time.ticks_diff(now, yellow_start) >= ON_TIME_MS:
-        yellow.off()
-        yellow_on = False
-        if seq_start is None and error_until is None:
+    if no_echo_count >= 2 and not yellow_is_on and ready_for_ball:
+        yellow_led.on()
+        yellow_is_on = True
+        ready_for_ball = False
+        shots_tried += 1
+        yellow_started_at = now
+        waiting_since = None
+        error_clear_time = None
+        if score_started_at is None:
+            show_ball_detected()
+    elif yellow_is_on and time.ticks_diff(now, yellow_started_at) >= YELLOW_ON_MS:
+        yellow_led.off()
+        yellow_is_on = False
+        if score_started_at is None and error_clear_time is None:
             lcd.show("")
 
-    # ---------- button: blue sequence on every press ----------
-    pressed = button.value() == 0
-    if pressed and not was_pressed:
+    button_pressed = button.value() == 0
+    if button_pressed and not button_was_pressed:
         time.sleep_ms(30)
         if button.value() == 0:
-            numMade += 1
-            seq_start = time.ticks_ms()
-            seq_stage = 1
-            error_until = None
+            shots_made += 1
+            score_started_at = time.ticks_ms()
+            score_stage = 1
+            error_clear_time = None
             lcd.show("+1 Score")
-            if yellow_on:
-                watch_start = None
+            if yellow_is_on:
+                waiting_since = None
             else:
-                watch_start = seq_start
-    was_pressed = pressed
+                waiting_since = score_started_at
+    button_was_pressed = button_pressed
 
-    # ---------- blue sequence (runs without freezing the loop) ----------
-    if seq_start is not None:
-        t = time.ticks_diff(time.ticks_ms(), seq_start)
-        if t < 1500 and (t // 250) % 2 == 0:
-            blue.on()
+    if score_started_at is not None:
+        elapsed = time.ticks_diff(time.ticks_ms(), score_started_at)
+        if elapsed < BLUE_FLASH_MS and (elapsed // FLASH_STEP_MS) % 2 == 0:
+            blue_led.on()
         else:
-            blue.off()
-        if t >= 6000:
-            seq_start = None
-            seq_stage = 0
-            blue.off()
-            if yellow_on:
-                show_motor()
+            blue_led.off()
+        if elapsed >= SCORE_SEQUENCE_MS:
+            score_started_at = None
+            score_stage = 0
+            blue_led.off()
+            if yellow_is_on:
+                show_ball_detected()
             else:
                 lcd.show("")
-        elif t >= 3000 and seq_stage == 1:
-            lcd.show("I've made " + str(numMade), "out of " + str(numTried) + " shots")
-            seq_stage = 2
+        elif elapsed >= TALLY_STARTS_MS and score_stage == 1:
+            show_shot_tally()
+            score_stage = 2
 
-    # ---------- 6-second ball check ----------
-    if watch_start is not None and not yellow_on:
-        if time.ticks_diff(time.ticks_ms(), watch_start) >= WATCH_MS:
-            watch_start = None
-            lcd.show("ERROR 1: BALL", "NOT RECIEVED")
-            error_until = time.ticks_add(time.ticks_ms(), ERROR_MS)
+    if waiting_since is not None and not yellow_is_on:
+        if time.ticks_diff(time.ticks_ms(), waiting_since) >= BALL_WAIT_MS:
+            waiting_since = None
+            lcd.show("ERROR 1: BALL", "NOT RECEIVED")
+            error_clear_time = time.ticks_add(time.ticks_ms(), ERROR_SHOW_MS)
 
-    if error_until is not None and time.ticks_diff(time.ticks_ms(), error_until) >= 0:
-        error_until = None
-        if yellow_on:
-            show_motor()
+    if error_clear_time is not None and time.ticks_diff(time.ticks_ms(), error_clear_time) >= 0:
+        error_clear_time = None
+        if yellow_is_on:
+            show_ball_detected()
         else:
             lcd.show("")
 
