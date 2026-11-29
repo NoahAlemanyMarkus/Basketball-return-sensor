@@ -1,6 +1,6 @@
 # Pico Basketball Scorer
 
-A Raspberry Pi Pico project that is meant to be a rough schematic of a basketball returner unit. Keeps score on a 16x2 LCD and uses an ultrasonic sensor as well as a switch break to alert the user of a miss.basket. Written in MicroPython.
+A Raspberry Pi Pico project that is meant to be a rough schematic of a basketball returner unit. Keeps score on a 16x2 LCD and uses an ultrasonic sensor as well as a switch break to alert the user of a miss/basket. Written in MicroPython.
 
 **How it works**
 
