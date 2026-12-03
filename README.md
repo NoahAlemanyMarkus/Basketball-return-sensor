@@ -36,11 +36,15 @@ The Echo pin sends 5 V, so it goes through two equal resistors (a voltage divide
 
 **Schematic**
 
-See circuit diagram below 
+![Circuit diagram](DIAGRAMS%20%26%20PICS/Basketball_Return_Sensor_Circuit.png)
+
+[Full PDF](DIAGRAMS%20%26%20PICS/Basketball%20Return%20Sensor%20Circuit.pdf). Editable sources are in `src/`.
 
 **Breadboard photo**
 
-See below (yes, it's messy.. sorry)
+(yes, it's messy.. sorry)
+
+![Breadboard running, showing score on the LCD](DIAGRAMS%20%26%20PICS/Stats.jpeg)
 
 **Running it**
 
